@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef, useCallback } from 'react'
 import './Hero.css'
 
 
@@ -561,14 +561,47 @@ const Hero = () => {
   const [addingLinkFor, setAddingLinkFor] = useState(null)
   const [newLinkUrl, setNewLinkUrl] = useState('')
   const [newLinkLabel, setNewLinkLabel] = useState('')
-  const [weeklyHistory, setWeeklyHistory] = useState(() => {
-    try {
-      const saved = localStorage.getItem('bloom-weekly-history')
-      return saved ? JSON.parse(saved) : []
-    } catch { return [] }
-  })
+  const [weeklyHistory, setWeeklyHistory] = useState([])
+  const [isLoading, setIsLoading] = useState(true)
   const inputRef = useRef(null)
   const subtaskInputRef = useRef(null)
+  const saveTimeoutRef = useRef(null)
+  const isInitialLoadRef = useRef(true)
+
+  // Load data from MongoDB on mount
+  useEffect(() => {
+    fetch('/api/todos')
+      .then(res => res.json())
+      .then(data => {
+        setTodos(data.todos || [])
+        setWeeklyHistory(data.weeklyHistory || [])
+        setIsLoading(false)
+        // Allow saves after initial load settles
+        setTimeout(() => { isInitialLoadRef.current = false }, 500)
+      })
+      .catch(err => {
+        console.error('Failed to load data:', err)
+        setIsLoading(false)
+        isInitialLoadRef.current = false
+      })
+  }, [])
+
+  // Save data to MongoDB (debounced) whenever todos or weeklyHistory change
+  const saveToDb = useCallback((todosToSave, historyToSave) => {
+    if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current)
+    saveTimeoutRef.current = setTimeout(() => {
+      fetch('/api/todos', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ todos: todosToSave, weeklyHistory: historyToSave }),
+      }).catch(err => console.error('Failed to save:', err))
+    }, 400)
+  }, [])
+
+  useEffect(() => {
+    if (isInitialLoadRef.current) return
+    saveToDb(todos, weeklyHistory)
+  }, [todos, weeklyHistory, saveToDb])
 
   const completedCount = todos.filter(t => t.completed).length
   const completedTodos = todos.filter(t => t.completed)
@@ -651,10 +684,7 @@ const Hero = () => {
     }
   }, [])
 
-  // Save weekly history to localStorage
-  useEffect(() => {
-    try { localStorage.setItem('bloom-weekly-history', JSON.stringify(weeklyHistory)) } catch { }
-  }, [weeklyHistory])
+  // weeklyHistory is now saved to MongoDB via the auto-save effect above
 
   const toggleTodo = (id) => {
     setTodos(todos.map(todo => {
@@ -786,6 +816,19 @@ const Hero = () => {
   const handleSubtaskKeyPress = (e, taskId) => {
     if (e.key === 'Enter') addSubtask(taskId)
     else if (e.key === 'Escape') { setAddingSubtaskFor(null); setNewSubtaskText('') }
+  }
+
+  if (isLoading) {
+    return (
+      <div className="hero">
+        <div className="bloom-container" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh' }}>
+          <div style={{ textAlign: 'center' }}>
+            <div style={{ fontSize: '3rem', marginBottom: '1rem', animation: 'pulse 1.5s ease-in-out infinite' }}>🌻</div>
+            <p style={{ color: 'rgba(255,255,255,0.7)', fontSize: '1.1rem' }}>Loading your garden...</p>
+          </div>
+        </div>
+      </div>
+    )
   }
 
   return (

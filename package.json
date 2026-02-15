@@ -13,6 +13,7 @@
     "start": "concurrently \"vite\" \"electron .\""
   },
   "dependencies": {
+    "mongodb": "^7.1.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },
